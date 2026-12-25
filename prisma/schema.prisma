@@ -1,0 +1,129 @@
+// 🚀 YENİ DÜZENLENMİŞ PRİMA ŞEMASI (V2 - Müşteri Odaklı)
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 👤 KULLANICI TABLOSU (Sistem Giriş Yetkilisi)
+model Kullanici {
+  id          Int      @id @default(autoincrement())
+  isimSoyisim String
+  eposta      String   @unique
+  sifreHash   String
+  rol         String   @default("Musteri")
+
+  telefon     String?
+  smsKod      String?
+  smsExpire   DateTime?
+  smsDeneme   Int       @default(0) // Hatalı SMS kodu denemeleri
+
+  createdAt   DateTime @default(now())
+
+  araclar          Arac[]    @relation("MusteriAraclari")
+  acilanIsEmirleri IsEmri[]  @relation("PersonelIsEmirleri")
+}
+
+
+// 🚗 ARAÇ TABLOSU (Detaylı Araç Bilgileri + Sahip Bilgisi)
+model Arac {
+  id            Int      @id @default(autoincrement())
+  
+  // --- 1. Araç Kimlik Bilgileri (Müşterinin Gireceği) ---
+  plaka         String   @unique // Aramalar için tekil olmalı
+  marka         String
+  model         String
+  yil           Int?
+  renk          String?
+  
+  // --- 2. Yeni İstenen Detaylı Bilgiler ---
+  saseNo        String?  @unique // Şasi numarası tekil olmalı (opsiyonel)
+  motorNo       String?  // Motor numarası (opsiyonel)
+  
+  // --- 3. Araç Sahibi Bağlantısı (Kritik Değişiklik) ---
+  // Bu araç artık doğrudan bir 'Kullanici'ye bağlıdır.
+  sahipId       Int?     // İlişki opsiyonel (sisteme kayıtlı olmayan araçlar için NULL olabilir)
+  sahip         Kullanici? @relation("MusteriAraclari", fields: [sahipId], references: [id], onDelete: SetNull)
+
+  createdAt     DateTime @default(now())
+  resimUrl      String?
+  aciklama      String?  @db.Text
+
+  // 🛠️ İş Emirleri (Aracın servis geçmişi)
+  // İlişki: Arac -> IsEmri (aracId üzerinden)
+  isEmirleri    IsEmri[]
+}
+
+
+model IsEmri {
+  id                      Int       @id @default(autoincrement())
+
+  // Araç
+  aracId                  Int
+  arac                    Arac      @relation(fields: [aracId], references: [id], onDelete: Cascade)
+
+  // İş emrini açan personel
+  personelId              Int?
+  personel                Kullanici? @relation("PersonelIsEmirleri", fields: [personelId], references: [id], onDelete: SetNull)
+
+  // Servis Bilgileri
+  kmBilgisi               Int
+  sikayet                 String
+  icNotlar                String?   @db.Text
+
+  // Durum
+  durum                   String    @default("Acik")
+  odemeDurumu             String    @default("Bekliyor")
+  isKapali                Boolean   @default(false)
+
+  // Tarihler
+  girisTarihi             DateTime  @default(now())
+  tahminiTeslimTarihi     DateTime?
+  cikisTarihi             DateTime?
+
+  // Detaylar
+  detaylar                IsEmriDetay[]
+
+  // Ödemeler
+  odemeler                Odeme[]
+}
+// 💰 İŞ EMRİ KALEMLERİ (Yapılan İş, Parça)
+model IsEmriDetay {
+  id            Int       @id @default(autoincrement())
+  isEmriId      Int
+  isEmri        IsEmri    @relation(fields: [isEmriId], references: [id], onDelete: Cascade)
+  
+  tanim         String    // Örn: "Yağ Filtresi Değişimi"
+  tip           String    // Örn: "Parça" veya "Iscilik"
+  adet          Int       @default(1)
+  alisFiyati    Decimal?  @db.Decimal(10, 2)
+  satisFiyati   Decimal   @db.Decimal(10, 2)
+  
+  createdAt     DateTime  @default(now())
+}
+
+
+// 💳 ÖDEME KAYITLARI
+model Odeme {
+  id                Int       @id @default(autoincrement())
+  isEmriId          Int
+  isEmri            IsEmri    @relation(fields: [isEmriId], references: [id], onDelete: Cascade)
+  
+  tutar             Decimal   @db.Decimal(10, 2)
+  odemeYontemi      String    @default("Online") // "Nakit", "KrediKarti", "Online"
+  pazaryeriIslemId  String?   // Eğer online ödeme ise (İyzico, PayTR vb.)
+  odemeDurumu       String    @default("Basarili") // "Basarili", "Iade"
+  
+  createdAt         DateTime  @default(now())
+}
+
+// ⚙️ GENEL SİTE AYARLARI
+model SiteAyarlari {
+  id            Int      @id @default(autoincrement())
+  anahtar       String   @unique // Örn: "firma_telefon", "firma_adres"
+  deger         String   @db.Text
+}
